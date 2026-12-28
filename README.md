@@ -35,3 +35,25 @@ Created by V†G-Txlent★.
 
 TALENT is licensed under GPL-3.0-only.
 See the LICENSE file for details.
+
+## Installation
+
+1. Download Talent-Release.apk from GitHub Releases.
+2. Open the APK and install it.
+3. Grant microphone permission if using voice commands.
+4. Tap the orb or type a command.
+
+Basic app launching does not require Termux.
+
+Online AI requires separate backend configuration.
+
+## Documentation
+
+- [Contributing](CONTRIBUTING.md)
+- [Privacy notes](PRIVACY.md)
+- [Build instructions](BUILD.md)
+
+## Beta Status
+
+Tested on two Android devices.
+Other devices may experience compatibility issues.
