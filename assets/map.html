@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>School map</title>
+<link rel="stylesheet" href="leaflet.css">
+<style>
+  html, body { margin: 0; height: 100%; background: #05080f; font-family: monospace; }
+  #map { position: absolute; top: 0; right: 0; bottom: 0; left: 0; background: #05080f; }
+  body.night .leaflet-tile-pane {
+    filter: invert(100%) hue-rotate(180deg) brightness(95%) contrast(90%) saturate(70%);
+  }
+  .bar { position: absolute; z-index: 1000; top: 8px; left: 8px; right: 8px; display: flex; gap: 6px; }
+  .btn { flex: 1; padding: 10px 2px; font-family: monospace; font-size: 12px; letter-spacing: 1px;
+         color: #7ff6ff; background: rgba(5,8,15,0.88); border: 1px solid rgba(127,246,255,0.7);
+         border-radius: 6px; }
+  .btn:active { background: rgba(0,229,255,0.35); }
+  #title { position: absolute; z-index: 1000; top: 56px; left: 8px; right: 8px; padding: 6px 10px;
+           font-size: 12px; color: #7ff6ff; background: rgba(5,8,15,0.82);
+           border: 1px solid rgba(127,246,255,0.45); border-radius: 6px; }
+  .panel { display: none; position: absolute; z-index: 1100; top: 96px; left: 8px; right: 8px;
+           max-height: 55%; overflow: auto; padding: 12px; color: #fff; font-size: 14px;
+           background: rgba(5,8,15,0.96); border: 1px solid #7ff6ff; border-radius: 8px; }
+  .panel input { width: 100%; box-sizing: border-box; padding: 10px; margin: 8px 0; font-family: monospace;
+                 font-size: 15px; color: #fff; background: rgba(0,229,255,0.12);
+                 border: 1px solid rgba(127,246,255,0.7); border-radius: 6px; }
+  .row { display: flex; gap: 8px; }
+  .item { display: block; width: 100%; margin: 6px 0; text-align: left; padding: 10px;
+          font-family: monospace; font-size: 14px; color: #fff; background: rgba(0,229,255,0.12);
+          border: 1px solid rgba(127,246,255,0.5); border-radius: 6px; }
+  .ring { width: 44px; height: 44px; box-sizing: border-box; border: 2px solid #00e5ff;
+          border-radius: 50%; animation: pulse 2s ease-out infinite; }
+  @keyframes pulse { 0% { transform: scale(0.3); opacity: 1; } 100% { transform: scale(1); opacity: 0; } }
+  .leaflet-popup-content { font-family: monospace; }
+  .leaflet-popup-content button { margin-top: 6px; padding: 6px 10px; }
+</style>
+</head>
+<body class="night">
+<div id="map"></div>
+
+<div class="bar">
+  <button class="btn" id="bPins">PINS</button>
+  <button class="btn" id="bAdd">+ PIN</button>
+  <button class="btn" id="bHome">CENTER</button>
+  <button class="btn" id="bMode">MODE</button>
+</div>
+<div id="title">LOADING MAP...</div>
+
+<div class="panel" id="pinPanel"></div>
+<div class="panel" id="addPanel">
+  <div>Name this pin:</div>
+  <input id="pinName" type="text" maxlength="40" placeholder="e.g. Library, Room 12">
+  <div class="row">
+    <button class="btn" id="pinSave">SAVE</button>
+    <button class="btn" id="pinCancel">CANCEL</button>
+  </div>
+</div>
+
+<script src="leaflet.js"></script>
+<script>
+var map = null, bounds = null, home = null;
+var pins = [], layers = {};
+var adding = false, pending = null;
+var schoolTitle = 'SCHOOL MAP';
+var KEY = 'talent_pins_v1';
+
+function $(id) { return document.getElementById(id); }
+function setTitle(text) { $('title').textContent = text; }
+
+// Called by Talent when map tiles have a problem (empty text clears it).
+function setNotice(text) { setTitle(text ? text : schoolTitle); }
+
+function loadPins() {
+  try { var s = localStorage.getItem(KEY); pins = s ? JSON.parse(s) : []; }
+  catch (e) { pins = []; }
+}
+function savePins() {
+  try { localStorage.setItem(KEY, JSON.stringify(pins)); } catch (e) { }
+}
+function closePanels() {
+  $('pinPanel').style.display = 'none';
+  $('addPanel').style.display = 'none';
+}
+
+function popupFor(p) {
+  var box = document.createElement('div');
+  var name = document.createElement('div');
+  name.textContent = p.name;
+  var del = document.createElement('button');
+  del.textContent = 'Delete pin';
+  del.onclick = function () { deletePin(p.id); };
+  box.appendChild(name);
+  box.appendChild(del);
+  return box;
+}
+
+function addPinLayer(p) {
+  var m = L.circleMarker([p.lat, p.lng], {
+    radius: 8, color: '#ffc107', weight: 2, fillColor: '#ffc107', fillOpacity: 0.5
+  }).addTo(map);
+  m.bindPopup(popupFor(p));
+  layers[p.id] = m;
+}
+
+function deletePin(id) {
+  pins = pins.filter(function (p) { return p.id !== id; });
+  if (layers[id]) { map.removeLayer(layers[id]); delete layers[id]; }
+  savePins();
+}
+
+function showPins() {
+  var panel = $('pinPanel');
+  var wasOpen = panel.style.display === 'block';
+  closePanels();
+  if (wasOpen) { return; }
+  panel.innerHTML = '';
+  if (pins.length === 0) {
+    panel.textContent = 'No pins yet. Tap + PIN, then tap the map.';
+  } else {
+    pins.forEach(function (p) {
+      var b = document.createElement('button');
+      b.className = 'item';
+      b.textContent = p.name;
+      b.onclick = function () {
+        closePanels();
+        map.flyTo([p.lat, p.lng], 19);
+        if (layers[p.id]) { layers[p.id].openPopup(); }
+      };
+      panel.appendChild(b);
+    });
+  }
+  panel.style.display = 'block';
+}
+
+// Called by Talent once the page has loaded.
+function initMap(cfg) {
+  try {
+    if (typeof L === 'undefined') { setTitle('MAP LIBRARY MISSING. REBUILD TALENT.'); return; }
+
+    schoolTitle = String(cfg.name).toUpperCase();
+    bounds = L.latLngBounds([cfg.south, cfg.west], [cfg.north, cfg.east]);
+    map = L.map('map', { zoomControl: false, maxBoundsViscosity: 1.0 });
+    map.attributionControl.setPrefix(false);
+
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19,
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+    }).addTo(map);
+
+    // Lock the map to your school area.
+    map.fitBounds(bounds, { animate: false });
+    map.setMaxBounds(bounds.pad(0.1));
+    map.setMinZoom(map.getZoom());
+    home = { center: map.getCenter(), zoom: map.getZoom() };
+
+    // Pulsing ring and dot on the school.
+    L.marker([cfg.lat, cfg.lon], {
+      interactive: false,
+      icon: L.divIcon({ className: 'schoolring', html: '<div class="ring"></div>',
+                        iconSize: [44, 44], iconAnchor: [22, 22] })
+    }).addTo(map);
+    var nameBox = document.createElement('div');
+    nameBox.textContent = cfg.name;
+    L.circleMarker([cfg.lat, cfg.lon], {
+      radius: 6, color: '#7ff6ff', weight: 2, fillColor: '#00e5ff', fillOpacity: 0.9
+    }).addTo(map).bindPopup(nameBox);
+
+    loadPins();
+    pins.forEach(addPinLayer);
+
+    map.on('click', function (e) {
+      if (!adding) { return; }
+      adding = false;
+      pending = e.latlng;
+      $('pinName').value = '';
+      $('addPanel').style.display = 'block';
+      setNotice('');
+    });
+
+    $('bPins').onclick = showPins;
+    $('bAdd').onclick = function () {
+      closePanels();
+      adding = true;
+      setTitle('TAP THE MAP WHERE THE PIN GOES');
+    };
+    $('bHome').onclick = function () {
+      closePanels();
+      map.setView(home.center, home.zoom);
+    };
+    $('bMode').onclick = function () { document.body.classList.toggle('night'); };
+    $('pinSave').onclick = function () {
+      var name = $('pinName').value.trim();
+      if (!name || !pending) { return; }
+      var p = { id: 'p' + Date.now(), name: name.substring(0, 40), lat: pending.lat, lng: pending.lng };
+      pins.push(p);
+      savePins();
+      addPinLayer(p);
+      pending = null;
+      closePanels();
+    };
+    $('pinCancel').onclick = function () { pending = null; closePanels(); };
+
+    setTitle(schoolTitle);
+  } catch (e) {
+    setTitle('MAP ERROR: ' + e.message);
+  }
+}
+</script>
+</body>
+</html>
